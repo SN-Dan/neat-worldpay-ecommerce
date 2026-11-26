@@ -41,7 +41,7 @@ class NeatWorldpayController(http.Controller):
     ]
 
     def _get_link_signing_secret(self):
-        return (request.env['ir.config_parameter'].sudo().get_param('database.secret') or '').encode()
+        return (request.env['ir.config_parameter'].sudo().get_str('database.secret') or '').encode()
 
     def _build_link_payload(self, link_rec):
         payload_data = {
@@ -344,7 +344,7 @@ class NeatWorldpayController(http.Controller):
         if not provider:
             _logger.info(f"\n No Provider Found \n")
             provider = link_rec.provider_id.sudo()
-        if not provider or provider.code != 'neatworldpay' or provider.state == 'disabled':
+        if not provider or provider.code != 'neatworldpay' or not provider.active:
             return {'error': 'Worldpay provider is not configured.'}
 
         return link_rec.neatworldpay_get_processing_values(
@@ -595,9 +595,9 @@ class NeatWorldpayController(http.Controller):
                             'reference': event_details.get("transactionReference", False),
                             'result_state': state
                         }
-                        res.sudo()._process(
-                            "neatworldpay", data
-                        )
+                        res.sudo().with_context(payment_safe_write=True)._process(data)
+                        if state == 'done':
+                            res.sudo()._neat_try_post_process()
                     elif not state and tokenization:
                         self._save_token_from_webhook(wp_reference, event_details)
             else:
@@ -771,10 +771,13 @@ class NeatWorldpayController(http.Controller):
                 'result_state': result_state
             }
             try:
-                res.sudo()._process(
-                    "neatworldpay", data
-                )
+                res.sudo().with_context(payment_safe_write=True)._process(data)
+                if result_state == 'done':
+                    res.sudo()._neat_try_post_process()
             except Exception as e:
+                from odoo.sql_db import PG_CONCURRENCY_EXCEPTIONS_TO_RETRY
+                if isinstance(e, PG_CONCURRENCY_EXCEPTIONS_TO_RETRY):
+                    raise
                 _logger.error(f"Error handling notification data for transaction {res.reference}: {e}")
 
         return request.redirect("/payment/status")

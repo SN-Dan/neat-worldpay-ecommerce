@@ -16,7 +16,7 @@ class WorldpayLinkPopup(models.TransientModel):
         'payment.provider',
         string='Payment Provider',
         required=True,
-        domain="[('code', '=', 'neatworldpay'), ('state', '!=', 'disabled')]",
+        domain="[('code', '=', 'neatworldpay'), ('active', '=', True)]",
     )
     reference = fields.Char(string='Reference', readonly=True)
     payment_link = fields.Char(string='Payment Link', readonly=True)
@@ -29,7 +29,7 @@ class WorldpayLinkPopup(models.TransientModel):
         }
         payload_json = json.dumps(payload_data, separators=(',', ':')).encode()
         encoded_payload = base64.urlsafe_b64encode(payload_json).decode().rstrip('=')
-        secret = (self.env['ir.config_parameter'].sudo().get_param('database.secret') or '').encode()
+        secret = (self.env['ir.config_parameter'].sudo().get_str('database.secret') or '').encode()
         signature = hmac.new(secret, encoded_payload.encode(), hashlib.sha256).hexdigest()
         return f'{encoded_payload}.{signature}'
 
@@ -72,7 +72,7 @@ class WorldpayLinkPopup(models.TransientModel):
 
         provider = provider or self.env['payment.provider'].sudo().search([
             ('code', '=', 'neatworldpay'),
-            ('state', '!=', 'disabled'),
+            ('active', '=', True),
         ], limit=1)
         if not provider or not provider.neatworldpay_connection_url:
             raise ValidationError('Worldpay provider connection URL is not configured.')

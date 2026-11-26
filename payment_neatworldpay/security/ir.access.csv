@@ -1,0 +1,4 @@
+id,name,model_id,group_id/id,operation,domain
+access_worldpay_link_popup_user,access.worldpay.link.popup.user,worldpay.link.popup,base.group_user,crud,
+access_worldpay_payment_link_user,access.worldpay.payment.link.user,worldpay.payment.link,base.group_user,crud,
+access_neatworldpay_finalise_payment_user,access.neatworldpay.finalise.payment.user,neatworldpay.finalise.payment,base.group_user,crud,

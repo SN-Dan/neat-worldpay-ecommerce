@@ -18,44 +18,44 @@
                 <field
                         name="neatworldpay_reset_code"
                         string="Update Module Cache"
-                        required="code == 'neatworldpay' and state != 'disabled'"
+                        required="code == 'neatworldpay' and active"
                     />
                     <field
                         name="neatworldpay_activation_code"
                         string="Activation Code"
                         password="True"
-                        required="code == 'neatworldpay' and state != 'disabled'"
+                        required="code == 'neatworldpay' and active"
                     />
                     <field
                         name="neatworldpay_entity"
                         string="Entity"
-                        required="code == 'neatworldpay' and state != 'disabled'"
+                        required="code == 'neatworldpay' and active"
                     />
                     <field
                         name="neatworldpay_username"
                         string="Username"
-                        required="code == 'neatworldpay' and state != 'disabled'"
+                        required="code == 'neatworldpay' and active"
                     />
                     <field
                         name="neatworldpay_password"
                         string="Password"
                         password="True"
-                        required="code == 'neatworldpay' and state != 'disabled'"
+                        required="code == 'neatworldpay' and active"
                     />
                     <field
                         name="neatworldpay_use_iframe"
                         string="Use iFrame"
-                        required="code == 'neatworldpay' and state != 'disabled'"
+                        required="code == 'neatworldpay' and active"
                     />
                     <field
                         name="neatworldpay_connection_url"
                         string="Odoo Server URL"
-                        required="code == 'neatworldpay' and state != 'disabled'"
+                        required="code == 'neatworldpay' and active"
                     />
                     <field
                         name="neatworldpay_fallback_user_id"
                         string="Fallback Failure User"
-                        required="code == 'neatworldpay' and state != 'disabled'"
+                        required="code == 'neatworldpay' and active"
                     />
                     <div class="alert alert-success" role="alert" colspan="2">
                         <b>By using this module you agree to our </b>

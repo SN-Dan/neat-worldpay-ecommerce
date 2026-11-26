@@ -13,7 +13,6 @@ from odoo.addons.payment_neatworldpay.controllers.main import NeatWorldpayContro
 import uuid
 import re
 from decimal import Decimal
-from odoo.tools import config, pycompat, ustr
 from passlib.context import CryptContext
 from odoo.addons.payment import utils as payment_utils
 
@@ -22,6 +21,38 @@ _logger = logging.getLogger(__name__)
 
 class PaymentTransaction(models.Model):
     _inherit = 'payment.transaction'
+
+    def _neat_try_post_process(self):
+        """Post-process after sync `_process`, re-raising concurrency for HTTP retry.
+
+        Core `_try_post_process` swallows SerializationFailure then fails on an
+        aborted cursor when triggering the cron (500). Let HTTP retry instead.
+        """
+        from odoo.sql_db import PG_CONCURRENCY_EXCEPTIONS_TO_RETRY
+
+        for tx in self:
+            try:
+                tx.env.flush_all()
+                with tx.env.cr.savepoint():
+                    (tx | tx.source_transaction_id)._post_process_with_lock()
+                tx._notify_status()
+            except PG_CONCURRENCY_EXCEPTIONS_TO_RETRY:
+                raise
+            except Exception:
+                _logger.exception(
+                    "Failed to post-process transaction %s; deferring to cron.",
+                    tx.reference,
+                )
+                try:
+                    tx.env.ref("payment.post_processing_cron")._trigger()
+                except Exception:
+                    _logger.exception(
+                        "Failed to trigger post-processing cron for %s", tx.reference
+                    )
+                try:
+                    tx._notify_status()
+                except Exception:
+                    pass
 
     # New fields for transaction key hashing
     neatworldpay_validation_hash = fields.Char(string='Success Validation Hash', default=None)
@@ -40,7 +71,7 @@ class PaymentTransaction(models.Model):
             Token = self.env['neatworldpay.url.token'].sudo()
             from odoo.addons.payment_neatworldpay.models.neatworldpay_url_token import SEALED_MARKER
             transaction_key = Token.seal('wp_success', self.reference, self.amount, self.currency_id)
-            self.write({
+            self.with_context(payment_safe_write=True).write({
                 'neatworldpay_validation_hash': SEALED_MARKER,
                 'neatworldpay_validation_attempts': 0,
             })
@@ -58,7 +89,7 @@ class PaymentTransaction(models.Model):
             failure_transaction_key = Token.seal(
                 'wp_failure', self.reference, self.amount, self.currency_id
             )
-            self.write({'neatworldpay_failure_validation_hash': SEALED_MARKER})
+            self.with_context(payment_safe_write=True).write({'neatworldpay_failure_validation_hash': SEALED_MARKER})
             _logger.info(f"Failure sealed result token generated for transaction {self.reference}")
             return failure_transaction_key
         except Exception as e:
@@ -74,11 +105,15 @@ class PaymentTransaction(models.Model):
             claims = Token.open(key, expected_purpose=purpose)
             if claims.get('reference') != self.reference:
                 if bump_attempts:
-                    self.write({'neatworldpay_validation_attempts': self.neatworldpay_validation_attempts + 1})
+                    self.with_context(payment_safe_write=True).write({
+                        'neatworldpay_validation_attempts': self.neatworldpay_validation_attempts + 1
+                    })
                 return False
             if not Token.record_amount_matches(claims, self.amount, self.currency_id):
                 if bump_attempts:
-                    self.write({'neatworldpay_validation_attempts': self.neatworldpay_validation_attempts + 1})
+                    self.with_context(payment_safe_write=True).write({
+                        'neatworldpay_validation_attempts': self.neatworldpay_validation_attempts + 1
+                    })
                 return False
             return True
         except ValidationError:
@@ -90,7 +125,9 @@ class PaymentTransaction(models.Model):
         except Exception:
             return False
         if not is_valid and bump_attempts:
-            self.write({'neatworldpay_validation_attempts': self.neatworldpay_validation_attempts + 1})
+            self.with_context(payment_safe_write=True).write({
+                'neatworldpay_validation_attempts': self.neatworldpay_validation_attempts + 1
+            })
         return is_valid
 
     def neatworldpay_validate_transaction_key(self, transaction_key):
@@ -171,7 +208,8 @@ class PaymentTransaction(models.Model):
             return refund_tx
 
         notification_data = {'reference': refund_tx.reference, 'result_state': 'done'}
-        refund_tx._process('neatworldpay', notification_data)
+        refund_tx.with_context(payment_safe_write=True)._process(notification_data)
+        refund_tx._neat_try_post_process()
 
         return refund_tx
 
@@ -186,7 +224,8 @@ class PaymentTransaction(models.Model):
             'reference': tx.reference,
             'result_state': 'done',
         }
-        tx._process('neatworldpay', notification_data)
+        tx.with_context(payment_safe_write=True)._process(notification_data)
+        tx._neat_try_post_process()
 
         return child_capture_tx
 
@@ -198,7 +237,8 @@ class PaymentTransaction(models.Model):
 
         tx = child_void_tx or self
         notification_data = {'reference': tx.reference, 'result_state': 'cancel'}
-        tx._process('neatworldpay', notification_data)
+        tx.with_context(payment_safe_write=True)._process(notification_data)
+        tx._neat_try_post_process()
 
         return child_void_tx
     @api.model
@@ -321,7 +361,7 @@ class PaymentTransaction(models.Model):
                 'neatworldpay_expiry_date': fields.Datetime.to_string(expiry_date),
                 'payment_details': card_number
             })
-        self.write({
+        self.with_context(payment_safe_write=True).write({
             'token_id': payment_token,
             'tokenize': False,
         })
